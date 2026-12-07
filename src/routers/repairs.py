@@ -41,7 +41,7 @@ def get_current_employee(current_user:CurrentUser):
 
 EmployeeUser = Annotated[ user.UserDB,Depends(get_current_employee)]
 
-## 員工提出申請單 ## 問題: 如果取消申請 狀態變成cancel 但再申請一次 狀態還是cancel
+## 員工提出申請單 
 @router.post("/",response_model=repair.RepairRequestPublic)
 async def create_repair_requests(request:repair.RepairRequestCreate,session:SessionDep, employee_user : EmployeeUser):
     # 確認資產是否存在
@@ -237,7 +237,11 @@ async def review_request(request_id:int,request_in: repair.RepairUpdated_Manager
             repair_data["completed_at"] = datetime.now(timezone.utc)
             asset_db = session.get(asset.AssetDB, request_db.asset_id)
             if asset_db:
-                asset_db.status = asset.Status.IN_USE
+                # 如果原本有指定保管人，修好就變回 IN_USE；如果沒有保管人，就變回 AVAILABLE
+                if asset_db.custodian_id is not None:
+                    asset_db.status = asset.Status.IN_USE
+                else:
+                    asset_db.status = asset.Status.AVAILABLE
                 session.add(asset_db)
 
         # 5. 已拒絕的工單只能補充維修說明
