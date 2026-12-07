@@ -42,10 +42,17 @@ class AssetBase(SQLModel):
 
 class AssetDB(AssetBase,table = True):
     __tablename__ = "assets"
-
+    version_id: int = Field(default=1, nullable=False)
     asset_id : int | None = Field(default=None, primary_key=True)
     custodian_id : int | None = Field(default=None, foreign_key="employees.employee_id",index=True)
     status : Status = Status.AVAILABLE
+
+# 告訴 SQLAlchemy 用這個欄位做樂觀鎖版本控制
+# 在類別外指定，此時 AssetDB.version 已經是資料庫欄位屬性
+AssetDB.__mapper_args__ = {
+        "version_id_col": AssetDB.version_id
+    }
+    
 
     
 class AssetPublic(AssetBase):

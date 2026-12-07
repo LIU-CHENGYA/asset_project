@@ -3,6 +3,7 @@ from fastapi import Depends, APIRouter, HTTPException, status,Query
 from sqlmodel import Session,select
 from ..models import asset,user
 from ..database import get_session
+from sqlalchemy.orm.exc import StaleDataError
 from .auth import get_current_user
 from ..cache import user_specific_key_builder
 from fastapi_cache import FastAPICache # 類別/快遞總部大腦
@@ -120,6 +121,7 @@ async def create_asset(asset_in:asset.AssetCreate,session: SessionDep,current_us
     return asset_db
 
 ## 主管修改資產內容
+### 加上樂觀鎖
 @router.patch("/{asset_id}",response_model=asset.AssetPublic)
 async def update_asset(asset_id:int,asset_in:asset.AssetUpdate,session: SessionDep,current_user :ManagerUser,):
     asset_db = session.get(asset.AssetDB,asset_id)
@@ -138,55 +140,61 @@ async def update_asset(asset_id:int,asset_in:asset.AssetUpdate,session: SessionD
     # 如果原本是in_use 解除保管人 -> AVAILABLE, 更換保管人-> IN_USE
     # 如果原本是AVAILABLE 指派保管人 -> IN_USE
     #   
-    if "custodian_id" in asset_data:
-        new_custodian_id = asset_data["custodian_id"]
+    try:
+        if "custodian_id" in asset_data:
+            new_custodian_id = asset_data["custodian_id"]
 
-        # 不允許退役或維修中的資產變更保管人
-        if asset_db.status in {asset.Status.RETIRED,asset.Status.UNDER_MAINTENANCE,}:
-            raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot change custodian in the current asset status",
-        )
-        if new_custodian_id is not None:
-            custodian = session.get(
-                user.UserDB,
-                new_custodian_id,
+            # 不允許退役或維修中的資產變更保管人
+            if asset_db.status in {asset.Status.RETIRED,asset.Status.UNDER_MAINTENANCE,}:
+                raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot change custodian in the current asset status",
             )
-
-            if custodian is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Custodian not found",
+            if new_custodian_id is not None:
+                custodian = session.get(
+                    user.UserDB,
+                    new_custodian_id,
                 )
 
-            if custodian.role != user.UserRole.EMPLOYEE:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Custodian must be an employee",
-                )
+                if custodian is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Custodian not found",
+                    )
 
-            asset_data["status"] = asset.Status.IN_USE
+                if custodian.role != user.UserRole.EMPLOYEE:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Custodian must be an employee",
+                    )
 
-        else:
-            # 解除保管人
-            asset_data["status"] = asset.Status.AVAILABLE
+                asset_data["status"] = asset.Status.IN_USE
+
+            else:
+                # 解除保管人
+                asset_data["status"] = asset.Status.AVAILABLE
 
 
-    # 檢查: 不允許非custodian_id的欄位被清空，設成nell
-    for key,value in asset_data.items():
-        if value is None and key != "custodian_id":
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,detail=f"{key} cannot be null",) # 傳入內容違反了商業邏輯
-    asset_db.sqlmodel_update(asset_data) # 要更新的欄位字典
-    session.add(asset_db)
-    session.commit()
-    session.refresh(asset_db)
+        # 檢查: 不允許非custodian_id的欄位被清空，設成nell
+        for key,value in asset_data.items():
+            if value is None and key != "custodian_id":
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,detail=f"{key} cannot be null",) # 傳入內容違反了商業邏輯
+        asset_db.sqlmodel_update(asset_data) # 要更新的欄位字典
+        session.add(asset_db)
+        session.commit()
+        session.refresh(asset_db)
 
-    # 變更成功後，直接清空 Redis 中此套件產生的所有快取
-    await FastAPICache.clear(namespace="assets")
-    print("🔥 檢測到資產資料變更，已精準重新整理 assets 命名空間之快取")
+        # 變更成功後，直接清空 Redis 中此套件產生的所有快取
+        await FastAPICache.clear(namespace="assets")
+        print("🔥 檢測到資產資料變更，已精準重新整理 assets 命名空間之快取")
 
-    return asset_db
-
+        return asset_db
+    except StaleDataError:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="此資產資料剛剛已被其他主管修改，請重新整理頁面後再試"
+        )
 
 # 主管刪除特定的資產
 @router.delete("/{asset_id}")

@@ -18,6 +18,7 @@ from sqlmodel import Session,select
 
 from ..models import repair,user,asset
 from ..database import get_session
+from sqlalchemy.orm.exc import StaleDataError
 from .auth import get_current_user
 from datetime import datetime ,timezone
 from ..cache import user_specific_key_builder# 先定義一組路由，之後再掛到主程式 App 上
@@ -91,6 +92,7 @@ async def get_my_repair_request(request_id:int,session:SessionDep,employee_user 
     return requests 
 
 ## 在尚未審核前員工可以修改申請單 包含取消申請  資產狀態都是in use
+## 加上樂觀鎖
 @router.patch("/{request_id}",response_model=repair.RepairRequestPublic)
 async def updated_request(request_id:int,request_in:repair.RepairUpdated_Employ,session:SessionDep,employee_user : EmployeeUser):
     statement = select(repair.RepairRequestDB).where(repair.RepairRequestDB.requester_id == employee_user.employee_id ,
@@ -99,31 +101,39 @@ async def updated_request(request_id:int,request_in:repair.RepairUpdated_Employ,
     repair_db  = session.exec(statement).first()
     if repair_db is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="repair_request not found")
-    repair_data = request_in.model_dump(exclude_unset=True)
-    # 員工只能取消申請，不能自行核准或開始維修 (也就是只能修改為取消)
-    if "status" in repair_data:
-        if repair_data["status"] != repair.RepairRequestStatus.CANCELLED:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Employees can only cancel repair requests")
-    
-    # 不允許空的 PATCH
-    if not repair_data:
+    try:
+        repair_data = request_in.model_dump(exclude_unset=True)
+        # 員工只能取消申請，不能自行核准或開始維修 (也就是只能修改為取消)
+        if "status" in repair_data:
+            if repair_data["status"] != repair.RepairRequestStatus.CANCELLED:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Employees can only cancel repair requests")
+        
+        # 不允許空的 PATCH
+        if not repair_data:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No fields provided for update",
+            )
+
+        repair_db.sqlmodel_update(repair_data)
+
+        session.add(repair_db)
+        session.commit()
+        session.refresh(repair_db)
+
+        # 變更成功後，直接清空 Redis 中此套件產生的所有快取
+        await FastAPICache.clear(namespace="assets")
+        await FastAPICache.clear(namespace="repairs")
+        print("🔥 檢測到資產與維修連動變更，已同時精準重置 assets 與 repairs 雙重快取")
+
+        return repair_db
+    except StaleDataError:
+        session.rollback()
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No fields provided for update",
+            status_code=status.HTTP_409_CONFLICT,
+            detail="此維修申請單剛剛已被審核或修改，請重新整理頁面後再試"
         )
 
-    repair_db.sqlmodel_update(repair_data)
-
-    session.add(repair_db)
-    session.commit()
-    session.refresh(repair_db)
-
-    # 變更成功後，直接清空 Redis 中此套件產生的所有快取
-    await FastAPICache.clear(namespace="assets")
-    await FastAPICache.clear(namespace="repairs")
-    print("🔥 檢測到資產與維修連動變更，已同時精準重置 assets 與 repairs 雙重快取")
-
-    return repair_db
 
 
 # ----------- 資產管理主管 --------------------#
@@ -177,6 +187,7 @@ async def get_requests_by_status(request_status:repair.RepairRequestStatus,manag
 
 """
 ## 資產管理主管審核申請單
+### 加上樂觀鎖
 @router.patch("/{request_id}/review",response_model=repair.RepairRequestPublic)
 async def review_request(request_id:int,request_in: repair.RepairUpdated_Manager,manager_user:ManagerUser,session: SessionDep):
     
@@ -267,7 +278,13 @@ async def review_request(request_id:int,request_in: repair.RepairUpdated_Manager
     
         return request_db
     
+    except StaleDataError:
+        session.rollback()
+        raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="此維修申請單剛剛已被其他主管修改，請重新整理頁面後再試"
+            )
     except Exception:
         session.rollback()
-        raise # 把剛才捕捉到的例外原封不動再丟出去
+        raise
 

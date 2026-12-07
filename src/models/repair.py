@@ -48,11 +48,16 @@ class RepairRequestDB(RepairRequestBase,table = True):
     __tablename__ = "repair_request"
 
     request_id : int | None = Field(default=None, primary_key=True)
-
+    version_id: int = Field(default=1, nullable=False)
     asset_id :int = Field(foreign_key="assets.asset_id")
     requester_id:int = Field(foreign_key="employees.employee_id",index=True) # 申請人編號
     reviewer_id : int | None = Field(default=None,foreign_key="employees.employee_id")  # 審查人編號 可為空
     status: RepairRequestStatus = Field(default=RepairRequestStatus.UNDER_REVIEW, index=True)
+
+# 告訴 SQLAlchemy 用這個欄位做樂觀鎖版本控制
+RepairRequestDB.__mapper_args__ = {
+        "version_id_col": RepairRequestDB.version_id
+    }
 
 
 class RepairRequestPublic(RepairRequestBase):
