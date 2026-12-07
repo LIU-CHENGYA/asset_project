@@ -156,10 +156,11 @@ async def get_requests_by_employee(requester_id:int,manager_user:ManagerUser,ses
 
 
 ## 資產管理主管查看申請單 依工單狀態篩選
+## 要做分頁
 @router.get("/by-status/{request_status}",response_model=list[repair.RepairRequestPublic])
 @cache(expire=300, namespace="repairs", key_builder=user_specific_key_builder)
-async def get_requests_by_status(request_status:repair.RepairRequestStatus,manager_user:ManagerUser,session: SessionDep):
-    statement = select(repair.RepairRequestDB).where(repair.RepairRequestDB.status == request_status)
+async def get_requests_by_status(request_status:repair.RepairRequestStatus,manager_user:ManagerUser,session: SessionDep,skip: int = Query(default=0, ge=0, description="跳過前 N 筆資料"), limit: int = Query(default=50, ge=1, le=100, description="單次最多回傳幾筆")):
+    statement = select(repair.RepairRequestDB).where(repair.RepairRequestDB.status == request_status).offset(skip).limit(limit)
     requests_db = session.exec(statement).all()
     return requests_db
 
