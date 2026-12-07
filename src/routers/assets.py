@@ -1,5 +1,5 @@
 from typing import Annotated
-from fastapi import Depends, APIRouter, HTTPException, status
+from fastapi import Depends, APIRouter, HTTPException, status,Query
 from sqlmodel import Session,select
 from ..models import asset,user
 from ..database import get_session
@@ -55,11 +55,11 @@ def get_current_manager(current_user:CurrentUser):
 ManagerUser = Annotated[ user.UserDB,Depends(get_current_manager)]
 
 ## 主管可以查看每一個員工的所有資產
-
+## 要做分頁
 @router.get("/",response_model=list[asset.AssetPublic])
-@cache(expire=300, namespace="assets",key_builder=user_specific_key_builder)
-async def get_assets(session: SessionDep,current_user :ManagerUser ):
-    statement = select(asset.AssetDB).order_by(asset.AssetDB.asset_id)
+# @cache(expire=300, namespace="assets",key_builder=user_specific_key_builder)
+async def get_assets(session: SessionDep,current_user :ManagerUser ,skip: int = Query(default=0, ge=0, description="跳過前 N 筆資料"), limit: int = Query(default=50, ge=1, le=100, description="單次最多回傳幾筆")):
+    statement = select(asset.AssetDB).offset(skip).limit(limit).order_by(asset.AssetDB.asset_id)
     asset_db = session.exec(statement).all()
     return asset_db
 
@@ -73,7 +73,7 @@ async def get_employee_asset(custodian_id:int,session: SessionDep,current_user :
 
 ## 主管可以查看任一asset_id 資產
 @router.get("/{asset_id}",response_model=asset.AssetPublic)
-@cache(expire=300,key_builder=user_specific_key_builder)
+# @cache(expire=300,key_builder=user_specific_key_builder)
 async def get_by_asset_id(asset_id:int,session: SessionDep,current_user :ManagerUser ):
     statement = select(asset.AssetDB).where(asset.AssetDB.asset_id==asset_id)
     asset_db = session.exec(statement).first()

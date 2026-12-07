@@ -28,14 +28,14 @@ from src.routers.auth import get_password_hash
 # ==========================================
 
 NUM_USERS = 100
-NUM_ASSETS = 10_000
-NUM_REPAIRS = 5_000
+NUM_ASSETS = 500_000
+NUM_REPAIRS = 10_000
 
 BATCH_SIZE = 500
 
 TEST_PASSWORD = "Test@123456"
 
-random.seed(42)
+random.seed(32)
 
 
 # ==========================================
@@ -176,10 +176,10 @@ def generate_users():
 
     for i in range(2, NUM_USERS + 1):
 
-        # 前 5 位為資產管理主管
+        # 前 15 位為資產管理主管
         role = (
             UserRole.ASSET_MANAGER
-            if i <= 5
+            if i <= 15
             else UserRole.EMPLOYEE
         )
 

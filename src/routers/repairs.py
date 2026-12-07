@@ -13,7 +13,7 @@
 """ 
 
 from typing import Annotated
-from fastapi import Depends, APIRouter, HTTPException ,status
+from fastapi import Depends, APIRouter, HTTPException ,status,Query
 from sqlmodel import Session,select
 
 from ..models import repair,user,asset
@@ -136,10 +136,11 @@ def get_current_manager(current_user:CurrentUser):
 ManagerUser = Annotated[ user.UserDB,Depends(get_current_manager)]
 
 ## 資產管理主管查看所有員工的申請單
+### 也要記得做分頁
 @router.get("/",response_model=list[repair.RepairRequestPublic])
-@cache(expire=300, namespace="repairs", key_builder=user_specific_key_builder)
-async def get_employee_all_request(manager_user:ManagerUser,session: SessionDep):
-    statement = select(repair.RepairRequestDB).order_by(repair.RepairRequestDB.request_id)
+# @cache(expire=300, namespace="repairs", key_builder=user_specific_key_builder)
+async def get_employee_all_request(manager_user:ManagerUser,session: SessionDep,skip: int = Query(default=0, ge=0, description="跳過前 N 筆資料"), limit: int = Query(default=50, ge=1, le=100, description="單次最多回傳幾筆")):
+    statement = select(repair.RepairRequestDB).offset(skip).limit(limit).order_by(repair.RepairRequestDB.request_id)
     requests_db = session.exec(statement).all()
 
     return requests_db
