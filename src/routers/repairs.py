@@ -147,10 +147,11 @@ async def get_employee_all_request(manager_user:ManagerUser,session: SessionDep,
 
 
 ## 資產管理主管查看特定員工的所有申請單  
+## 也要做分頁
 @router.get("/by-employee/{requester_id}",response_model=list[repair.RepairRequestPublic],)
 @cache(expire=300, namespace="repairs", key_builder=user_specific_key_builder)
-async def get_requests_by_employee(requester_id:int,manager_user:ManagerUser,session: SessionDep): # 有需要特別處理 manager_user 嗎? => 即使函式內沒有讀取 manager_user，FastAPI 仍會先執行 ManagerUser 的依賴，確認呼叫者的角色是主管。因此，這樣寫就已經有權限檢查。
-    statement = select(repair.RepairRequestDB).where(repair.RepairRequestDB.requester_id == requester_id)
+async def get_requests_by_employee(requester_id:int,manager_user:ManagerUser,session: SessionDep,skip: int = Query(default=0, ge=0, description="跳過前 N 筆資料"), limit: int = Query(default=50, ge=1, le=100, description="單次最多回傳幾筆")): # 有需要特別處理 manager_user 嗎? => 即使函式內沒有讀取 manager_user，FastAPI 仍會先執行 ManagerUser 的依賴，確認呼叫者的角色是主管。因此，這樣寫就已經有權限檢查。
+    statement = select(repair.RepairRequestDB).where(repair.RepairRequestDB.requester_id == requester_id).offset(skip).limit(limit)
     requests_db = session.exec(statement).all()
     return requests_db
 

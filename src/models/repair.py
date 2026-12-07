@@ -50,9 +50,10 @@ class RepairRequestDB(RepairRequestBase,table = True):
     request_id : int | None = Field(default=None, primary_key=True)
 
     asset_id :int = Field(foreign_key="assets.asset_id")
-    requester_id:int = Field(foreign_key="employees.employee_id") # 申請人編號
+    requester_id:int = Field(foreign_key="employees.employee_id",index=True) # 申請人編號
     reviewer_id : int | None = Field(default=None,foreign_key="employees.employee_id")  # 審查人編號 可為空
-    status: RepairRequestStatus = RepairRequestStatus.UNDER_REVIEW
+    status: RepairRequestStatus = Field(default=RepairRequestStatus.UNDER_REVIEW, index=True)
+
 
 class RepairRequestPublic(RepairRequestBase):
     request_id : int 

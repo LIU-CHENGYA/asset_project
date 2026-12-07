@@ -44,7 +44,7 @@ class AssetDB(AssetBase,table = True):
     __tablename__ = "assets"
 
     asset_id : int | None = Field(default=None, primary_key=True)
-    custodian_id : int | None = Field(default=None, foreign_key="employees.employee_id")
+    custodian_id : int | None = Field(default=None, foreign_key="employees.employee_id",index=True)
     status : Status = Status.AVAILABLE
 
     

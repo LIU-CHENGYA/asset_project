@@ -64,16 +64,17 @@ async def get_assets(session: SessionDep,current_user :ManagerUser ,skip: int = 
     return asset_db
 
 ## 主管可以查看特定員工的所有資產
+## 也要做分頁
 @router.get("/by-custodian/{custodian_id}",response_model=list[asset.AssetPublic])
 @cache(expire=300, namespace="assets",key_builder=user_specific_key_builder)
-async def get_employee_asset(custodian_id:int,session: SessionDep,current_user :ManagerUser ):
-    statement = select(asset.AssetDB).where(asset.AssetDB.custodian_id==custodian_id).order_by(asset.AssetDB.asset_id)
+async def get_employee_asset(custodian_id:int,session: SessionDep,current_user :ManagerUser,skip: int = Query(default=0, ge=0, description="跳過前 N 筆資料"), limit: int = Query(default=50, ge=1, le=100, description="單次最多回傳幾筆")):
+    statement = select(asset.AssetDB).where(asset.AssetDB.custodian_id==custodian_id).offset(skip).limit(limit).order_by(asset.AssetDB.asset_id)
     asset_db = session.exec(statement).all()
     return asset_db
 
 ## 主管可以查看任一asset_id 資產
 @router.get("/{asset_id}",response_model=asset.AssetPublic)
-# @cache(expire=300,key_builder=user_specific_key_builder)
+@cache(expire=300,key_builder=user_specific_key_builder)
 async def get_by_asset_id(asset_id:int,session: SessionDep,current_user :ManagerUser ):
     statement = select(asset.AssetDB).where(asset.AssetDB.asset_id==asset_id)
     asset_db = session.exec(statement).first()
