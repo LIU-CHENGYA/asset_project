@@ -58,7 +58,7 @@ ManagerUser = Annotated[ user.UserDB,Depends(get_current_manager)]
 ## 主管可以查看每一個員工的所有資產
 ## 要做分頁
 @router.get("/",response_model=list[asset.AssetPublic])
-# @cache(expire=300, namespace="assets",key_builder=user_specific_key_builder)
+@cache(expire=300, namespace="assets",key_builder=user_specific_key_builder)
 async def get_assets(session: SessionDep,current_user :ManagerUser ,skip: int = Query(default=0, ge=0, description="跳過前 N 筆資料"), limit: int = Query(default=50, ge=1, le=100, description="單次最多回傳幾筆")):
     statement = select(asset.AssetDB).offset(skip).limit(limit).order_by(asset.AssetDB.asset_id)
     asset_db = session.exec(statement).all()
